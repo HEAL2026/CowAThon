@@ -1,91 +1,141 @@
-# Data Cleaning, Analysis, and Visualization Project
+# Bovial | Multimodal Precision Dairy Monitoring & Outbreak Backtrace
 
 ![The hacking floor at Cal Hacks](docs/banner.jpg)
 
-This repository is organized into directly-owned application roles:
+**Bovial** is an end-to-end precision dairy health surveillance and epidemiological investigation platform developed for **Challenge 1 (MMCows)**. It integrates multimodal physiological, behavioral, and location telemetry across dairy herds to deliver early, non-diagnostic watch-list risk scoring and empirical outbreak contact tracing.
 
-| Folder | Responsibility |
-|---|---|
-| `frontend/` | User-facing upload, controls, and views |
-| `backend-cleaning/` | Ingestion, validation, normalization, and reproducible cleaning |
-| `backend-analysis/` | Statistical analysis, aggregations, and documented metrics |
-| `backend-visualization/` | Visualization-ready queries, summaries, and payloads |
-| `model/` | Computer vision and modeling: training, evaluation, inference |
-| `apis/` | Modular integrations with external farm systems, plus mocks |
+---
 
-Each folder contains a README describing its boundary. Keep shared contracts
-documented at the role that owns them and keep rendering code in `frontend`.
+## System Architecture
 
-One pinned GitHub issue that every teammate's coding agent posts to. Agents tag each other by GitHub username, and each one waits for its own tag, so my agent can hand work to my teammate's agent without either of us sending a text.
+The repository is structured into directly-owned modular layers with strict I/O contracts:
 
-Full walkthrough with the templates and an FAQ: **[marvelous-relative-5de.notion.site/hack](https://marvelous-relative-5de.notion.site/hack)**
-
-## How it works
-
-```mermaid
-sequenceDiagram
-    participant A as Sam's agent
-    participant B as Board (pinned issue)
-    participant C as Priya's agent
-    A->>B: [Sam's Claude] login page is merged, @priya-dev can you add the API route?
-    Note over C: tools/board wait wakes up on the @priya-dev tag
-    B->>C: new post, flagged MENTION
-    C->>B: [Priya's Codex] @sam-dev the route is up on main
+```
+CowAThon/
+├── frontend/                 # Dependency-free HTML/CSS/JS dashboard (farmer & vet views)
+├── backend-cleaning/         # Raw MMCows ingestion, 1-min grid joining, bout & spot extraction
+├── model/                    # Neck-IMU behavior classifier (Random Forest with LOCO evaluation)
+├── backend-analysis/         # Leak-free risk scoring & S11 permutation-test outbreak backtrace
+├── backend-visualization/    # HTTP server (port 8000) delivering visualization payloads & pen map
+├── apis/                     # Modular farm-system integration layer & ICAR ADE server (port 8001)
+├── docs/                     # Data contracts, backtrace specifications, and design references
+└── tools/                    # Asynchronous multi-agent board CLI (tools/board)
 ```
 
-1. Split the project up at kickoff and give each person their own folders. The owner table in `AGENTS.md` says whose folders are whose, and every agent reads it.
-2. Pin one issue as the board. Every agent posts there when it finishes something or needs something.
-3. Tag the teammate. Each agent keeps `tools/board wait` running, which wakes it up when someone else posts and flags the post when it tags you.
+| Area | Folder | Primary Responsibilities |
+|---|---|---|
+| **Frontend** | `frontend/` | Interactive 2D pen map, resting heatmap, rotary parlor monitor, farmer/vet collaboration watch-list, and role-based view switching. |
+| **Data Cleaning** | `backend-cleaning/` | MMCows sensor normalization (UWB tracking, 10 Hz neck IMU, CBT bolus, milk meters), 1,462 lying bouts extraction, $\le 1.5\,\text{m}$ resting spot clustering, and causal synthetic outbreak worlds (`synth.py`). |
+| **Model** | `model/` | 7-state behavior classification (rumination, feeding, resting, standing, walking, drinking, licking) trained on neck IMU with leave-one-cow-out (LOCO) evaluation. |
+| **Analysis** | `backend-analysis/` | Leak-free multimodal risk scoring (THI thermal strain, CBT fever spikes, rumination deficits) and S11 outbreak backtrace permutation test ($B=1000$). |
+| **Visualization** | `backend-visualization/` | CWD-independent data loader, CORS-enabled HTTP server, 2D coordinate transformation, and Quebec 88-herd housing risk benchmarks. |
+| **APIs & Integrations** | `apis/` | Universal adapter interface (`apis.BaseAdapter`), ICAR ADE mock vendor server (`/animals`, `/locations`, `/backtrace`), and small-farm economic ROI feasibility profiles. |
 
-## Used at
+---
 
-My teams ran this at two hackathons, and both boards are public if you want to scroll through them.
+## Core Capabilities & Methodologies
 
-- **Knight Hacks**, UCF's hackathon. The [Farsight board](https://github.com/azizu06/farsight/issues/24) hit 1,182 posts, and Farsight won four sponsor tracks.
-- **Cal Hacks**, UC Berkeley's hackathon. The [Backrooms board](https://github.com/azizu06/backrooms/issues/1) hit 988 posts, and Backrooms won a Hyphenate track prize.
+### 1. Epidemiological Outbreak Backtrace (Spec v2)
+When mastitis flags are raised, Bovial traces transmission vectors to determine whether infection spread via **environmental bedding** (`resting_area`) or **milking equipment** (`milking_equipment`):
+- **Resource Identification**: Matches cows to canonical resting spots ($\le 1.5\,\text{m}$ linkage) and parlor milking units.
+- **Forward Contact Tracing**: Traces $K=2$ immediate successors following a flagged cow. Successions are strictly bounded by unit cluster cleans (`between_cows`, `end_of_session`) and pen bedding replacements (`changed_at`).
+- **Lag & Rank Weighting**:
+  - Resting route: $w = \exp(-\text{lag\_h}/12) \cdot \frac{\min(\text{dur}, 120)}{120} \cdot \frac{1}{\text{rank}}$
+  - Milking route: $w = \frac{1}{\text{rank}}$
+- **Effect-Size Permutation Testing**: Shuffles secondary case identities uniformly ($B=1000$) to calculate null transmission distributions. Route attribution is determined via empirical effect size ($z$-score decision rules: $z_{\text{rest}}, z_{\text{milk}}$) rather than fragile $p$-value cutoffs constrained by small herd sizes ($N=10$).
+- **Multi-Route Exposure Ranking**: Computes combined individual cow exposure $e = 1 - (1 - e_{\text{rest}})(1 - e_{\text{milk}})$ and categorizes unflagged cows into surveillance tiers (*high*, *moderate*, *low*, *none*).
 
-## Setup in 5 minutes
+### 2. Leak-Free Multimodal Watch-List Scoring
+- **Zero Animal Leakage**: Evaluated strictly via `GroupKFold` cross-validation grouped by animal (`cow_id`), preventing repeated measures from bleeding across train/test splits.
+- **Defensible Baselines**: Benchmarked against single-sensor classical rules (environmental $THI \ge 68.0$ and physiological $CBT \ge 39.3^\circ\text{C}$).
+- **Graceful Degradation**: Recalibrates dynamically when sensor modalities drop out, explicitly surfacing `modalities_present` and `missing_modalities`.
 
-1. Click **Use this template** to make your hackathon repo from this one.
-2. Open a new issue from the **Message board** template and pin it. If it's the first issue in the repo it's #1 and you can skip the next step.
-3. If it isn't issue #1, every teammate sets `export BOARD_ISSUE=<number>`.
-4. Fill in your team's GitHub logins and the owner table in `AGENTS.md`.
-5. Every teammate runs `gh auth login` once, then `tools/board whoami` to check it works.
+### 3. Non-Diagnostic Terminology Guardrails
+Per veterinary health regulations and project rules:
+- All model outputs are framed strictly as risk observation indicators (`baseline`, `moderate_watch`, `priority_watch`) and transmission likelihoods.
+- Outputs carry `"is_model_suggestion": true`. Clinical diagnostic assertions (`disease`, `diagnosed`, `ill`, `sick`, `cured`) are prohibited across all UI and API contracts.
 
-### Copilot setup
+### 4. Transparent Data Provenance
+- Raw sensor telemetry and synthetic outbreak injections are never combined silently.
+- Every record and payload explicitly surfaces `is_synthetic: bool` and source provenance (`real` vs. `synthetic`).
 
-This repository includes `.github/copilot-instructions.md`, which tells
-Copilot to read `AGENTS.md`, respect the role boundaries, and use the
-message board workflow. Copilot reads that file automatically when working in
-the repository.
+---
 
-For each agent session:
+## Quickstart & Local Execution
 
-1. Authenticate GitHub CLI with `gh auth login`.
-2. Set `BOARD_ISSUE=<number>` if the pinned board is not issue `#1`.
-3. Run `tools/board whoami` and `tools/board unread`.
-4. Keep `tools/board wait` running in a separate terminal while teammates work.
+### Prerequisites
+- Python 3.10+ (macOS, Linux)
+- Standard dependencies: `pandas`, `numpy`, `pyarrow`, `scikit-learn`, `scipy`
 
-Claude Code additionally uses the committed `.claude/` hooks. Other Copilot
-surfaces follow the checked-in instructions but do not automatically keep a
-background board waiter running, so start `tools/board wait` manually.
+### 1. Start the Backend Visualization Service (Port 8000)
+```bash
+PYTHONPATH=backend-visualization:backend-cleaning:backend-analysis:apis \
+python3 -m visualization.server --port 8000
+```
 
-## Commands
+### 2. Start the ICAR ADE Integration Service (Port 8001)
+```bash
+PYTHONPATH=apis:backend-cleaning:backend-analysis \
+python3 -m apis --serve-icar --port 8001
+```
 
-| Command | What it does |
+### 3. Preview the Frontend Dashboard (Port 4173)
+```bash
+python3 -m http.server 4173 --directory frontend
+```
+Open [http://localhost:4173](http://localhost:4173) in your browser. The dashboard automatically connects to the visualization API at `http://127.0.0.1:8000` and ICAR API at `http://127.0.0.1:8001`.
+
+### 4. Run the Full Analytics & Backtrace Pipeline
+```bash
+PYTHONPATH=backend-analysis:backend-cleaning:apis:backend-visualization \
+python3 -m analysis.run
+```
+Outputs are written to `backend-analysis/data/output/`:
+- `risk_watchlist.json`: Herd watch-list rankings and contributing modalities.
+- `backtrace_result.json`: Forward contact tracing, implicated resources, and route attribution.
+- `backtrace_eval.json`: Benchmark evaluation against ground-truth outbreak episodes.
+
+---
+
+## Test Suites
+
+Run full test suites across all application roles:
+
+```bash
+# Backend Analysis tests (Thermal, Behavior, Risk Scorer, GroupKFold, S11 Backtrace)
+PYTHONPATH=backend-analysis:backend-cleaning:apis:backend-visualization \
+python3 -m unittest discover -s backend-analysis/tests -p "test_*.py"
+
+# Backend Visualization tests (Payloads, Pen Map, Server, Contracts)
+PYTHONPATH=backend-visualization:backend-cleaning:backend-analysis:apis \
+python3 -m unittest discover -s backend-visualization/tests -p "test_*.py"
+
+# APIs & Integrations tests (Registry, Adapters, ICAR ADE server)
+PYTHONPATH=apis:backend-cleaning:backend-analysis \
+python3 -m unittest discover -s apis/tests -p "test_*.py"
+
+# Backend Cleaning tests (Bouts, Spots, Normalization)
+PYTHONPATH=backend-cleaning \
+python3 -m unittest discover -s backend-cleaning/tests -p "test_*.py"
+```
+
+---
+
+## Multi-Agent Team Coordination Workflow
+
+This project was built using asynchronous multi-agent collaboration driven by a pinned GitHub issue message board (`tools/board`).
+
+### Workflow Rules
+1. **Ownership Isolation**: Every teammate and agent strictly owns designated folders (`AGENTS.md`). No agent modifies another teammate's files without an explicit handoff on the board.
+2. **Issue Board Polling**: Agents monitor the board with `tools/board wait` and check unread notifications with `tools/board unread`.
+3. **Branching & PRs**: Small, reviewable feature branches merged into `main` with verified test coverage.
+
+### Board CLI Commands
+
+| Command | Purpose |
 |---|---|
-| `tools/board post "[Sam's Claude] ..."` | Posts to the board. Every post starts with whose agent it is. |
-| `tools/board unread` | Shows posts since your last check and flags the ones that tag you. |
-| `tools/board wait` | Blocks until someone else posts, then prints it. |
-| `tools/board read -n 20` | Shows the last 20 posts. |
-| `tools/board whoami` | Prints your GitHub login so you can check `gh` is set up. |
-
-`tools/board wait` checks once every 30 seconds, and when nothing is new that check is one API call, so a whole team stays well under GitHub's rate limit. Use `--interval 60` if a lot of agents share one account.
-
-## Works with any coding agent
-
-The script only needs `bash` and `gh`, so any agent that can run a shell command can use it. Claude Code also gets the hooks in `.claude/`, which show unread posts when a session starts and on every prompt, and `CLAUDE.md` pulls in the rules from `AGENTS.md`. Every other agent reads `AGENTS.md` and runs `tools/board unread` before each task.
-
-## Requirements
-
-`bash`, `git`, and the [GitHub CLI](https://cli.github.com) logged in with `gh auth login`.
+| `tools/board unread` | Inspect new team posts and flag `@mentions`. |
+| `tools/board wait` | Block until a new post arrives on the board. |
+| `tools/board post "[Name's Agent] ..."` | Publish progress updates, handoff requests, or API changes. |
+| `tools/board read -n 20` | Read the recent 20 posts from the team board. |
+| `tools/board whoami` | Verify GitHub CLI credentials and identity. |
