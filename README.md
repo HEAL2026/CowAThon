@@ -1,7 +1,5 @@
 # Bovial | Multimodal Precision Dairy Monitoring & Outbreak Backtrace
 
-![The hacking floor at Cal Hacks](docs/banner.jpg)
-
 **Bovial** is an end-to-end precision dairy health surveillance and epidemiological investigation platform developed for **Challenge 1 (MMCows)**. It integrates multimodal physiological, behavioral, and location telemetry across dairy herds to deliver early, non-diagnostic watch-list risk scoring and empirical outbreak contact tracing.
 
 ---
